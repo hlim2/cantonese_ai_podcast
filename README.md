@@ -6,6 +6,7 @@ News crawl → LLM script (prompt) → TTS MP3 → Telegram
 
 **1. Crawl news**
 scripts/crawl_news.py pulls AI-related items from TechCrunch / The Verge / QbitAI into news.json.
+Each item includes `title`, `link`, and a short `summary` (page meta / RSS description) so the hosts can discuss the story instead of reading URLs.
 
 **2. Generate script (the “prompt” step)**
 scripts/generate_script.py sends:
@@ -31,6 +32,8 @@ So do **not** point Variables at `/v1` + SkyClaw. Either use `/v1` + `qwen/qwen3
 1. Retry once on gateway text like HTTP 200 `no healthy upstream`
 2. Prefer general `/v1` models (`qwen/qwen3-32b`, …), then SkyClaw on `/agent/v1`. Override extras with `OPENAI_FALLBACK_MODELS`
 3. If every LLM call still fails, write a deterministic offline 阿希/阿明 script from `news.json` so TTS + Telegram still run. Set `REQUIRE_LLM=true` to keep fail-hard behavior.
+
+Hosts must discuss each story from **title + summary**. Scripts never read raw `https://…` links aloud (prompt rules + offline fallback + TTS sanitizer).
 
 Output: podcast_script.md with lines like 阿希: ... / 阿明: ....
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -50,6 +51,8 @@ SYSTEM_PROMPT = """你係「AI 日報」粵語 Podcast 編劇。
 5. 每則新聞要清楚講：發生咗咩、簡單比喻解釋概念、點解重要、一句 takeaway
 6. 總字數大約 1800 至 3500 字（GitHub Actions / TTS 可負擔長度）
 7. 如果新聞不足，可以合併相關新聞，但唔好虛構具體公司數據
+8. 絕對唔可以朗讀、複述或逐字講出 URL / 網址 / https 連結；連結只係幕後參考
+9. 必須根據每則新聞嘅「標題 + 摘要」講內容，唔可以只報來源網址或者空泛講「標題交代咗」
 """
 
 
@@ -161,29 +164,66 @@ def _list_models(api_key: str, base_url: str) -> dict[str, Any]:
 # #endregion
 
 
+def _title_from_url(url: str) -> str:
+    """Readable fallback when an article only has a URL."""
+    path = (url or "").rstrip("/").split("?")[0]
+    slug = path.rsplit("/", 1)[-1]
+    words = [w for w in re.split(r"[-_]+", slug) if w]
+    if not words:
+        return url
+    title = " ".join(words)
+    return title[:1].upper() + title[1:]
+
+
+def _normalize_article(source: str, raw: Any) -> dict[str, str] | None:
+    """Accept legacy bare-URL TechCrunch entries or {title, link, summary} objects."""
+    if isinstance(raw, str):
+        link = raw.strip()
+        if not link:
+            return None
+        return {
+            "source": source,
+            "title": _title_from_url(link),
+            "link": link,
+            "summary": "",
+        }
+    if not isinstance(raw, dict):
+        return None
+    link = str(raw.get("link") or "").strip()
+    title = str(raw.get("title") or "").strip()
+    summary = str(raw.get("summary") or raw.get("description") or "").strip()
+    if not title and link:
+        title = _title_from_url(link)
+    if not title and not link:
+        return None
+    # Never keep a bare URL as the spoken title.
+    if title.startswith("http://") or title.startswith("https://"):
+        title = _title_from_url(title)
+    return {
+        "source": source,
+        "title": title,
+        "link": link,
+        "summary": summary,
+    }
+
+
 def flatten_news(payload: dict[str, Any]) -> list[dict[str, str]]:
     items: list[dict[str, str]] = []
 
-    for link in payload.get("TechCrunch") or []:
-        items.append({"source": "TechCrunch", "title": link, "link": link})
+    for raw in payload.get("TechCrunch") or []:
+        item = _normalize_article("TechCrunch", raw)
+        if item:
+            items.append(item)
 
-    for article in payload.get("TheVerge") or []:
-        items.append(
-            {
-                "source": "The Verge",
-                "title": article.get("title") or "",
-                "link": article.get("link") or "",
-            }
-        )
+    for raw in payload.get("TheVerge") or []:
+        item = _normalize_article("The Verge", raw)
+        if item:
+            items.append(item)
 
-    for article in payload.get("QbitAI") or []:
-        items.append(
-            {
-                "source": "QbitAI",
-                "title": article.get("title") or "",
-                "link": article.get("link") or "",
-            }
-        )
+    for raw in payload.get("QbitAI") or []:
+        item = _normalize_article("QbitAI", raw)
+        if item:
+            items.append(item)
 
     # De-duplicate by link/title while preserving order.
     seen: set[str] = set()
@@ -329,6 +369,7 @@ def build_offline_script(news_items: list[dict[str, str]], date_label: str) -> s
             "source": "AI 日報",
             "title": "今日未能即時取得外部新聞來源",
             "link": "",
+            "summary": "暫時未有可用摘要，先做一集簡短開場。",
         }
     ]
     lines: list[str] = [
@@ -339,24 +380,25 @@ def build_offline_script(news_items: list[dict[str, str]], date_label: str) -> s
     ]
     for idx, item in enumerate(items, start=1):
         title = (item.get("title") or "未命名新聞").strip()
+        if title.startswith("http://") or title.startswith("https://"):
+            title = _title_from_url(title)
         source = (item.get("source") or "來源不詳").strip()
-        link = (item.get("link") or "").strip()
+        summary = (item.get("summary") or "").strip()
+        if not summary:
+            summary = f"呢則新聞圍繞「{title}」呢個主題，業界同公眾都好關注。"
         lines.extend(
             [
-                f"阿希: 第{idx}則來自 {source}：{title}",
-                "阿明: 吓，咁係講緊咩嚟㗎？用淺白啲講得唔得？",
-                f"阿希: 簡單講，就係業界同公眾而家好關注呢單發展，標題已經交代咗核心事件。",
-                "阿明: 即係聽眾記住標題同來源，已經有個底？",
-                "阿希: 係呀。如果想跟進細節，可以之後自己睇原文。",
-                "阿明: 咁我嘅 takeaway 就係：留意事件本身，唔好被標題嚇窒。",
+                f"阿希: 第{idx}則嚟自 {source}，標題係：{title}",
+                "阿明: 吓，咁實際發生咗咩事？用淺白啲講得唔得？",
+                f"阿希: 簡單講：{summary}",
+                "阿明: 即係同我哋日常用 AI 或者行業走勢有關？",
+                "阿希: 係呀。記住事件本身同點解重要，已經夠你有個底。",
+                f"阿明: 咁我嘅 takeaway 就係：記住「{title}」呢個發展，之後有空再睇原文細節。",
             ]
         )
-        if link:
-            lines.append(f"阿希: 原文連結係：{link}")
-            lines.append("阿明: 收到，我稍後會再睇。")
     lines.extend(
         [
-            "阿希: 今日就講到呢度。記住，以上係根據標題同來源整理嘅簡報版。",
+            "阿希: 今日就講到呢度。記住，以上係根據標題同摘要整理嘅簡報版，我哋唔會讀網址出嚟。",
             "阿明: 多謝阿希。各位聽眾，我哋聽日再見。",
             "阿希: 拜拜。",
         ]
@@ -432,14 +474,19 @@ def build_user_prompt(news_items: list[dict[str, str]], date_label: str) -> str:
     else:
         lines = []
         for idx, item in enumerate(news_items[:12], start=1):
+            title = item.get("title") or ""
+            summary = (item.get("summary") or "").strip() or "（未有摘要；請根據標題合理講解發生咩事，唔好讀網址）"
             lines.append(
-                f"{idx}. [{item['source']}] {item['title']}\n   URL: {item['link']}"
+                f"{idx}. [{item['source']}] 標題：{title}\n"
+                f"   摘要：{summary}\n"
+                f"   參考連結（唔可以讀出嚟）：{item.get('link') or 'N/A'}"
             )
         news_block = "\n".join(lines)
 
     return (
         f"日期：{date_label}\n"
-        "請根據以下新聞素材撰寫今日粵語 Podcast 對話稿：\n\n"
+        "請根據以下新聞素材撰寫今日粵語 Podcast 對話稿。\n"
+        "記住：要講內容（發生咩事、點解重要），唔好朗讀 URL。\n\n"
         f"{news_block}\n"
     )
 
@@ -652,6 +699,9 @@ def call_openai(api_key: str, model: str, base_url: str, user_prompt: str) -> st
     )
 
 
+_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+
+
 def normalize_script(text: str) -> str:
     cleaned = text.replace("\r\n", "\n").strip()
     if cleaned.startswith("```"):
@@ -659,7 +709,28 @@ def normalize_script(text: str) -> str:
         if cleaned.endswith("```"):
             cleaned = cleaned[: -3]
         cleaned = cleaned.strip()
-    return cleaned + "\n"
+
+    # Drop or scrub lines that would make hosts speak raw URLs on air.
+    kept: list[str] = []
+    for raw in cleaned.splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            kept.append(line)
+            continue
+        if _URL_RE.search(line):
+            scrubbed = _URL_RE.sub("", line).strip()
+            # Drop empty speaker lines or lines that were only a URL announcement.
+            if re.match(r"^(阿希|阿明)\s*[:：]\s*$", scrubbed):
+                continue
+            if re.search(
+                r"(原文連結|原文链接|網址|网址|URL|链接|連結)\s*(係|是)?\s*[:：]?\s*$",
+                scrubbed,
+                re.I,
+            ):
+                continue
+            line = scrubbed
+        kept.append(line)
+    return "\n".join(kept).strip() + "\n"
 
 
 def main() -> None:

@@ -126,6 +126,8 @@ def parse_dialogue(script_text: str) -> list[tuple[str, str]]:
 
 def sanitize_tts_text(text: str) -> str:
     cleaned = UNSAFE_CHARS_RE.sub(" ", text)
+    # Never send raw URLs to TTS (hosts should discuss content, not read links).
+    cleaned = re.sub(r"https?://\S+", " ", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
 
