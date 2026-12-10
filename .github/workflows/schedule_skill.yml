@@ -35,6 +35,7 @@ jobs:
         env:
           # APIFree / SkyClaw defaults. Override with repo Variables if needed.
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           # SkyClaw is only on /agent/v1. /v1 returns "model schema not found" for it.
           # Prefer a general /v1 chat model so daily runs survive SkyClaw outages.
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'qwen/qwen3-32b' }}
@@ -47,6 +48,11 @@ jobs:
           echo "Using model=$OPENAI_MODEL base_url=$OPENAI_BASE_URL"
           python scripts/generate_script.py --news news.json --output podcast_script.md
 
+      - name: Check script before TTS
+        run: |
+          # Reject hosts speaking URLs / English titles only; rewrite from news.json if needed.
+          python scripts/check_script.py --script podcast_script.md --news news.json
+
       - name: Upload debug log
         if: always()
         uses: actions/upload-artifact@v6
@@ -55,6 +61,7 @@ jobs:
           path: |
             debug-840db8.log
             podcast_script.md
+            news.json
           if-no-files-found: ignore
 
       - name: Synthesize podcast MP3
@@ -72,6 +79,7 @@ jobs:
           echo "Using OpenRouter TTS model=$OPENROUTER_TTS_MODEL"
           python scripts/synthesize_podcast.py \
             --script podcast_script.md \
+            --news news.json \
             --output "AI_Daily_Podcast_${DATE_UTC}.mp3"
           echo "PODCAST_FILE=AI_Daily_Podcast_${DATE_UTC}.mp3" >> "$GITHUB_ENV"
 
