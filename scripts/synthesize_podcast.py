@@ -318,9 +318,37 @@ def concat_with_ffmpeg(parts: list[Path], output_mp3: Path) -> None:
         raise RuntimeError(f"ffmpeg failed:\n{result.stderr[-2000:]}")
 
 
-def build_podcast(script_path: Path, output_mp3: Path) -> None:
+def build_podcast(script_path: Path, output_mp3: Path, news_path: Path | None = None) -> None:
     api_key = require_config()
-    script_text = script_path.read_text(encoding="utf-8")
+
+    # Hard gate before spending TTS credits: no URLs / title-only host lines.
+    try:
+        from check_script import ensure_script_ok
+    except ImportError:  # pragma: no cover
+        from scripts.check_script import ensure_script_ok  # type: ignore
+
+    news = news_path if news_path and news_path.exists() else Path("news.json")
+    script_text, issues, repaired = ensure_script_ok(
+        script_path,
+        news if news.exists() else None,
+        repair=True,
+    )
+    if issues:
+        log(
+            f"Pre-TTS script check: {len(issues)} issue(s); "
+            f"repaired={repaired}"
+        )
+        _agent_dbg(
+            "TTS-Q",
+            "synthesize_podcast.py:build:quality_gate",
+            "script quality gate result",
+            {
+                "issue_count": len(issues),
+                "repaired": repaired,
+                "codes": [i.get("code") for i in issues[:12]],
+            },
+        )
+
     dialogue = parse_dialogue(script_text)
     if not dialogue:
         raise RuntimeError(
@@ -398,6 +426,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Synthesize podcast MP3")
     parser.add_argument("--script", default="podcast_script.md")
     parser.add_argument(
+        "--news",
+        default="news.json",
+        help="News JSON used to repair title-only / URL scripts before TTS",
+    )
+    parser.add_argument(
         "--output",
         default=f"AI_Daily_Podcast_{datetime.now(timezone.utc).strftime('%Y%m%d')}.mp3",
     )
@@ -407,7 +440,7 @@ def main() -> None:
     if not script_path.exists():
         raise SystemExit(f"Script file not found: {script_path}")
 
-    build_podcast(script_path, Path(args.output))
+    build_podcast(script_path, Path(args.output), news_path=Path(args.news))
 
 
 if __name__ == "__main__":

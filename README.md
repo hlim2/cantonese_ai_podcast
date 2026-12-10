@@ -39,6 +39,14 @@ Hosts must discuss each story from **title + summary** in Cantonese. 阿希 must
 
 Output: podcast_script.md with lines like 阿希: ... / 阿明: ....
 
+**2b. Pre-TTS quality gate**
+`scripts/check_script.py` runs before MP3 synthesis. It rejects / rewrites scripts where hosts would:
+- speak a raw `https://…` URL
+- announce English headlines with `標題係：…`
+- dump long English titles/meta with little Cantonese explanation
+
+If issues are found, it rebuilds a Cantonese offline script from `news.json` and only then continues to TTS.
+
 **3. Synthesize audio**
 scripts/synthesize_podcast.py:
 

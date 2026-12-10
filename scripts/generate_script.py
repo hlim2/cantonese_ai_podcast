@@ -1003,6 +1003,23 @@ def main() -> None:
     output_path.write_text(script, encoding="utf-8")
     log(f"Wrote {output_path} ({len(script)} chars)")
 
+    # Pre-TTS gate: reject URL / English-title-only host lines; rewrite if needed.
+    try:
+        from check_script import ensure_script_ok
+    except ImportError:  # pragma: no cover - flat script layout
+        from scripts.check_script import ensure_script_ok  # type: ignore
+
+    _final, issues, repaired = ensure_script_ok(
+        output_path, news_path, repair=True
+    )
+    if issues and repaired:
+        log(f"Post-check repaired script ({len(issues)} issue(s) cleared)")
+    elif issues:
+        raise SystemExit(
+            "Script quality check failed: "
+            + "; ".join(f"{i['code']}@{i['line']}" for i in issues[:8])
+        )
+
 
 if __name__ == "__main__":
     main()
