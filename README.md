@@ -17,9 +17,11 @@ to APIFree SkyClaw:
 
 | Setting         | Typical value                     |
 |-----------------|-----------------------------------|
-| OPENAI_BASE_URL | https://api.apifree.ai/v1         |
+| OPENAI_BASE_URL | https://api.apifree.ai/v1 (or `https://openrouter.ai/api/v1`) |
 | OPENAI_MODEL    | qwen/qwen3-32b (recommended)      |
-| OPENAI_API_KEY  | APIFree key                       |
+| OPENAI_API_KEY  | APIFree or OpenRouter key (also accepts `OPENROUTER_API_KEY`) |
+
+If you point script generation at OpenRouter, use **`https://openrouter.ai/api/v1`** (not `/v1`). The script auto-corrects the common `/v1` typo.
 
 **Important (from CI run 39400124359):**
 - `https://api.apifree.ai/v1` + `skywork-ai/skyclaw-v1-lite` → `model schema not found`
@@ -33,7 +35,7 @@ So do **not** point Variables at `/v1` + SkyClaw. Either use `/v1` + `qwen/qwen3
 2. Prefer general `/v1` models (`qwen/qwen3-32b`, …), then SkyClaw on `/agent/v1`. Override extras with `OPENAI_FALLBACK_MODELS`
 3. If every LLM call still fails, write a deterministic offline 阿希/阿明 script from `news.json` so TTS + Telegram still run. Set `REQUIRE_LLM=true` to keep fail-hard behavior.
 
-Hosts must discuss each story from **title + summary**. Scripts never read raw `https://…` links aloud (prompt rules + offline fallback + TTS sanitizer).
+Hosts must discuss each story from **title + summary** in Cantonese. 阿希 must explain what happened, not only announce the English headline. Scripts never read raw `https://…` links aloud (prompt rules + offline Cantonese paraphrase + TTS sanitizer).
 
 Output: podcast_script.md with lines like 阿希: ... / 阿明: ....
 
