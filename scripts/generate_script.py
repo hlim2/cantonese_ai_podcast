@@ -53,11 +53,12 @@ SYSTEM_PROMPT = """你係「AI 日報」粵語 Podcast 編劇。
    (b) 用簡單比喻解釋陌生概念
    (c) 講點解對 AI 發展／日常生活／未來重要
    (d) 用一句易記嘅 takeaway 收結
-6. 總字數必須大約 3500 至 5500 字（約 15 至 25 分鐘口播長度）；唔好短過 3500
-7. 如果新聞不足，可以合併相關新聞，但唔好虛構具體公司數據
-8. 絕對唔可以朗讀、複述或逐字講出 URL / 網址 / https 連結；連結只係幕後參考
-9. 必須根據每則新聞嘅「標題 + 摘要」用粵語講內容；唔可以淨係報英文標題，亦唔可以照讀英文摘要原文
-10. 阿希帶新聞時要先用一兩句粵語講清楚發生咗咩事，之後先解釋；唔好用「標題係：…」開頭
+6. 每則新聞都要清楚講出來源（例如 TechCrunch / The Verge / QbitAI），但唔好讀 URL
+7. 儘量唔好重複：唔好每則都用同一套開場句、同一句問法、同一個比喻模板、同一句收結；內容同語氣要有變化
+8. 如果新聞不足，可以合併相關新聞，但唔好虛構具體公司數據；亦唔好為湊長度加重複觀察段
+9. 絕對唔可以朗讀、複述或逐字講出 URL / 網址 / https 連結；連結只係幕後參考
+10. 必須根據每則新聞嘅「標題 + 摘要」用粵語講內容；唔可以淨係報英文標題，亦唔可以照讀英文摘要原文
+11. 阿希帶新聞時要先用一兩句粵語講清楚發生咗咩事，之後先解釋；唔好用「標題係：…」開頭
 """
 
 
@@ -437,6 +438,12 @@ def _guess_entities(title: str, summary: str) -> list[str]:
         token = re.search(r"\b([A-Z][A-Za-z0-9]{2,})\b", title or "")
         if token and token.group(1) not in {"AI", "US", "CEO"}:
             companies.append(token.group(1))
+    if not companies:
+        # Chinese headlines: use a short title slice as the spoken subject.
+        zh = re.sub(r"\s+", "", title or "")
+        zh = re.sub(r"[！？。，、：:！!？?“”\"'（）()【】\[\]]+", "", zh)
+        if zh:
+            companies.append(zh[:12])
 
     # Company first; keep at most one investor for color.
     ordered = companies[:2]
@@ -462,19 +469,40 @@ def _cantonese_story(title: str, summary: str, source: str) -> dict[str, str]:
     money = _money_to_cantonese(money_match.group(0)) if money_match else ""
 
     lowered = blob.lower()
+    salt = sum(ord(ch) for ch in (who or title or source))
     if any(k in lowered for k in ("raises", "raised", "series a", "series b", "funding", "valuation")):
         topic = "融資同估值"
         if money:
             what = f"{who} 新近完成一輪融資，金額大概係 {money} 呢個量級。"
         else:
             what = f"{who} 有新嘅融資／估值動態，市場對佢哋嘅 AI 業務好有興趣。"
-        why = "呢類新聞反映投資人而家仲肯落重注喺 AI 應用同基礎設施。"
-        takeaway = f"記住 {who} 呢單融資／估值消息，睇下資金仲追唔追 AI。"
+        why_opts = [
+            "呢則顯示仲有投資人願意落重注喺 AI 應用同基礎設施。",
+            f"重點唔係數字本身，而係市場點解覺得 {who} 值得加注。",
+            "資金流向往往預告下一季邊類產品會加速出現。",
+        ]
+        why = why_opts[salt % len(why_opts)]
+        takeaway_opts = [
+            f"記住 {who} 呢單融資，睇下資金仲追唔追 AI。",
+            f"{who} 嘅估值／融資係今日要記低嘅資本信號。",
+            f"takeaway：跟 {who} 嘅錢景，唔好只跟標題語氣。",
+        ]
+        takeaway = takeaway_opts[salt % len(takeaway_opts)]
     elif any(k in lowered for k in ("launch", "launches", "released", "release", "rolls out", "introduces")):
         topic = "產品發布"
         what = f"{who} 推出咗新功能或者新產品，想令更多人用到佢哋嘅 AI 服務。"
-        why = "產品一落地，往往會直接影響我哋日常點樣用 AI。"
-        takeaway = f"留意 {who} 呢次新功能，之後用唔用得到先係關鍵。"
+        why_opts = [
+            "產品一落地，往往會直接改我哋點樣用 AI。",
+            f"{who} 呢次更新，可能令競爭對手都要跟住改介面同流程。",
+            "真正重要嘅係可唔可以變成每日習慣，而唔係發布會口號。",
+        ]
+        why = why_opts[salt % len(why_opts)]
+        takeaway_opts = [
+            f"留意 {who} 呢次新功能，用唔用得到先係關鍵。",
+            f"今日記住：{who} 想降低 AI 使用門檻。",
+            f"takeaway：睇 {who} 新功能慳唔慳到你自己嘅步驟。",
+        ]
+        takeaway = takeaway_opts[salt % len(takeaway_opts)]
     elif any(k in lowered for k in ("download", "app store", "iphone app", "most downloaded")):
         topic = "用戶採用"
         what = f"{who} 喺下載榜或者用戶量方面再有新表現，顯示大家仲好積極用 AI 應用。"
@@ -511,48 +539,85 @@ def _cantonese_story(title: str, summary: str, source: str) -> dict[str, str]:
     if extras:
         what = what + " " + "；".join(extras) + "。"
 
-    # Simple spoken analogies by topic (keeps offline scripts deep enough for TTS gate).
+    # Rotate analogies by entity so consecutive same-topic stories don't sound identical.
     if topic == "融資同估值":
-        analogy = (
-            f"可以咁理解：好似間舖愈開愈旺，唔單止有人嚟幫襯，仲有人肯預先借更多貨畀你鋪貨；"
-            f"{who} 攞到呢筆錢，就係市場覺得佢哋有機會做大。"
-        )
+        funding_analogies = [
+            (
+                f"好似間舖愈開愈旺，唔單止有人幫襯，仲有人肯預先借貨畀你鋪貨；"
+                f"{who} 攞到呢筆錢，等於市場賭佢可以做大。"
+            ),
+            (
+                f"可以想成火箭加燃料：估值抬升就係有人覺得推力夠，值得再灌一桶；"
+                f"{who} 呢輪融資就係呢個意思。"
+            ),
+            (
+                f"好似球星續約加碼——唔係今日即刻多入兩球，而係俱樂部認定未來價值；"
+                f"投資人對 {who} 都係同一邏輯。"
+            ),
+        ]
+        analogy = funding_analogies[salt % len(funding_analogies)]
     elif topic == "產品發布":
-        analogy = (
-            f"好似手機突然多咗個實用新掣，以前要自己撳十幾個步驟，而家一掣搞掂；"
-            f"{who} 呢次就係想令 AI 用起來冇咁麻煩。"
-        )
+        product_analogies = [
+            (
+                f"好似手機多咗個實用新掣，以前要撳十幾個步驟，而家一掣搞掂；"
+                f"{who} 就係想令 AI 少啲麻煩。"
+            ),
+            (
+                f"可以想像成餐廳加咗自助點餐機：唔係菜式全變，而係入單快咗；"
+                f"{who} 呢次更新偏向降低使用門檻。"
+            ),
+        ]
+        analogy = product_analogies[salt % len(product_analogies)]
     elif topic == "用戶採用":
-        analogy = (
-            "好似餐廳排隊突然長咗一截，唔一定證明餸最好食，但至少證明呢個時段好多人想試；"
-            "AI 應用嘅下載同活躍都係同一道理。"
-        )
+        adoption_analogies = [
+            "好似餐廳排隊突然長咗一截：唔等於餸最好食，但證明呢個時段好多人想試。",
+            "可以想成地鐵繁忙時間——車卡未必最舒適，但客流本身就係信號。",
+        ]
+        analogy = adoption_analogies[salt % len(adoption_analogies)]
     elif topic == "風險警示":
-        analogy = (
-            "好似夏天人人搶住買風扇，工廠就狂加產線；但如果天氣轉涼，風扇未必賣得晒。"
-            "AI 基建投資都要小心需求係咪真係跟得上。"
-        )
+        risk_analogies = [
+            "好似夏天狂賣風扇，工廠加產線；天氣一轉涼，貨可能滯銷。AI 基建都要睇真需求。",
+            "可以想成潮汐：涨得快時人人衝浪，退潮先見到邊啲係泳者、邊啲着泳圈。",
+        ]
+        analogy = risk_analogies[salt % len(risk_analogies)]
     else:
-        analogy = (
-            f"可以將 {who} 呢則消息想像成交通燈轉色：唔一定即刻塞車或者暢通，"
-            "但係畀司機一個要唔要改路線嘅信號。"
-        )
+        general_analogies = [
+            (
+                f"可以將 {who} 呢則消息想成交通燈轉色：唔一定即刻塞車，"
+                "但係畀你一個要唔要改路線嘅信號。"
+            ),
+            (
+                f"好似天氣預報出咗黃色提示：唔使即刻取消行程，"
+                f"但關於 {who} 呢則動態值得帶把遮。"
+            ),
+        ]
+        analogy = general_analogies[salt % len(general_analogies)]
+
+    # Topic-specific daily / future beats — avoid one repeated boilerplate for every story.
+    if topic == "融資同估值":
+        daily = f"對聽眾嚟講，可能影響你睇行業景氣，以及會唔會見到更多類似 {who} 嘅產品湧入市場。"
+        future = "遠啲睇，資金湧向邊度，往往就係下一批工具同人才會聚集嘅地方。"
+    elif topic == "產品發布":
+        daily = f"如果你平時已經用緊相關工具，值得試下 {who} 呢次更新係咪真係慳到步驟。"
+        future = "產品一普及，介面同工作流習慣會被重新塑造，早用嘅人會較快適應。"
+    elif topic == "用戶採用":
+        daily = "下載同使用熱度一升，你周圍朋友用邊個 App，好快就會變成社交預設。"
+        future = "用戶習慣一旦形成，後嚟者要搶份額會困難好多。"
+    elif topic == "風險警示":
+        daily = "聽到警示唔等於要恐慌，但係做預算、轉工、創業時可以留多一手。"
+        future = "冷靜期往往會淘汰泡沫項目，剩下嚟嘅先更值得長期關注。"
+    else:
+        daily = f"同日常最直接嘅關係，係你會唔會因為 {who} 呢則動態而改用另一套工具。"
+        future = "呢類行業信號累積多咗，就會變成你判斷下一個 AI 浪潮嘅直覺。"
 
     detail = (
-        f"再具體啲講，來源係 {source}，核心人物／機構係 {who}。"
-        f"我哋唔會讀網址，只抓事件本身、金額／產品動作、同市場點解突然討論佢。"
-        f"你當呢則係一個『發生咗咩改變』嘅簡報就得。"
-    )
-    daily = (
-        "對日常嚟講，可能影響你之後用邊個 AI 工具、資料安唔安全、工作流會唔會被取代，"
-        "又或者成個行業會唔會再燒錢。聽完可以問自己：我下周會唔會因此改習慣？"
-    )
-    future = (
-        "放到未來一兩年，呢類消息往往預示下一批產品同資本會集中喺邊度；"
-        "早啲建立直覺，之後見到相似新聞就唔使從頭學過。"
+        f"根據 {source} 報道，核心角色係 {who}；"
+        f"重點係事件本身同市場反應，我哋唔會讀原文連結。"
     )
 
-    intro = f"第{{idx}}則嚟自 {source}，呢則係關於{topic}。"
+    intro = (
+        f"第{{idx}}則，新聞來源係 {source}，主題係{topic}。"
+    )
     return {
         "intro": intro,
         "explain": what,
@@ -564,12 +629,10 @@ def _cantonese_story(title: str, summary: str, source: str) -> dict[str, str]:
         "takeaway": takeaway,
         "who": who,
         "topic": topic,
+        "source": source,
     }
 
 
-# Target spoken length for a 15–25 minute Cantonese episode.
-MIN_SCRIPT_CHARS = 3500
-MAX_SCRIPT_CHARS = 5500
 MIN_ROUNDS_PER_STORY = 6
 TARGET_ROUNDS_PER_STORY = 8
 
@@ -586,9 +649,8 @@ def spoken_char_count(script_text: str) -> int:
 
 
 def build_offline_script(news_items: list[dict[str, str]], date_label: str) -> str:
-    """Deterministic deep 阿希/阿明 script (15–25 min target) when LLM is unreachable."""
-    # Prefer 4 stories so 8 rounds each can land near 3500–5500 spoken chars.
-    items = news_items[:4] or [
+    """Deterministic 阿希/阿明 script when LLM is unreachable (no length padding)."""
+    items = news_items[:5] or [
         {
             "source": "AI 日報",
             "title": "今日未能即時取得外部新聞來源",
@@ -596,11 +658,49 @@ def build_offline_script(news_items: list[dict[str, str]], date_label: str) -> s
             "summary": "暫時未有可用摘要，先做一集簡短開場。",
         }
     ]
+    # Vary host prompts so consecutive stories do not sound copy-pasted.
+    ming_prompts = [
+        (
+            "吓，來源講咗咩重點？用淺白啲講得唔得？",
+            "背景再補一句？我怕自己聽漏咗關鍵角色。",
+            "有冇一個唔重複嘅比喻幫我記住？",
+            "咁對 AI 圈嚟講，點解值得停低？",
+            "落到我哋日常，會唔會有感覺？",
+            "如果睇遠半年一年，你會點解讀？",
+            "收一句 takeaway 啦，最好同上一則唔同口吻。",
+        ),
+        (
+            "哦，呢則來源可靠咩？發生咗咩事？",
+            "可唔可以講下邊個係主角、做咗咩動作？",
+            "用生活化例子解釋下，唔好同上則同一個比喻。",
+            "行業層面嘅意義係咩？",
+            "普通人聽完要唔要即刻做啲咩？",
+            "長線你最睇重邊點？",
+            "畀我一句易記收結。",
+        ),
+        (
+            "呢則我想知重點事件先。",
+            "仲有冇資料補完個畫面？",
+            "概念有啲抽象，打個新啲嘅比方得唔得？",
+            "點解呢則唔係炒作標題咁簡單？",
+            "對用家習慣有冇影響？",
+            "放喺未來競爭格局又點睇？",
+            "takeaway 請短而唔重複。",
+        ),
+    ]
+    ming_closers = [
+        "明白，來源同重點我記低咗，下一則。",
+        "好，呢則嘅來源同 takeaway 清楚喇。",
+        "收到，我記住來源同事件主線。",
+        "OK，換下一則，避免講嚟講去同一套。",
+        "得，繼續，我會留意每則來源。",
+    ]
+
     lines: list[str] = [
         "阿希: 各位早晨，歡迎收聽今日嘅 AI 日報。我係阿希。",
-        f"阿明: 早晨阿希，今日係 {date_label}，我準備好聽一集大約十五到廿五分鐘嘅 AI 速遞。",
-        "阿希: 好，我哋會用粵語口語慢慢傾，每則新聞都會講清楚發生咩事、用比喻解釋、再講點解重要。",
-        "阿明: 得，你開波啦，我負責幫聽眾發問。",
+        f"阿明: 早晨阿希，今日係 {date_label}，我準備好聽下最新 AI 動態。",
+        "阿希: 好，每則我會講清來源、發生咩事、比喻同點解重要，盡量唔重複同一套講法。",
+        "阿明: 得，你開波啦。",
     ]
     for idx, item in enumerate(items, start=1):
         title = (item.get("title") or "未命名新聞").strip()
@@ -610,153 +710,38 @@ def build_offline_script(news_items: list[dict[str, str]], date_label: str) -> s
         summary = (item.get("summary") or "").strip()
         story = _cantonese_story(title, summary, source)
         intro = story["intro"].format(idx=idx)
-        # 8 rounds (阿希/阿明 pairs) covering the four content goals.
+        prompts = ming_prompts[(idx - 1) % len(ming_prompts)]
+        closer = ming_closers[(idx - 1) % len(ming_closers)]
         lines.extend(
             [
-                # Round 1: what happened (intro)
                 f"阿希: {intro}",
-                "阿明: 吓，咁實際發生咗咩事？用淺白啲講得唔得？",
-                # Round 2: what happened (detail)
+                f"阿明: {prompts[0]}",
                 f"阿希: {story['explain']}",
-                "阿明: 仲有冇再具體少少嘅背景？我怕自己聽漏咗。",
-                # Round 3: more detail
+                f"阿明: {prompts[1]}",
                 f"阿希: {story['detail']}",
-                "阿明: 有啲概念我唔熟，有冇簡單比喻幫我建立畫面？",
-                # Round 4: analogy
+                f"阿明: {prompts[2]}",
                 f"阿希: {story['analogy']}",
-                "阿明: 明白啲喇。咁對 AI 發展嚟講，點解呢則值得停低睇？",
-                # Round 5: why it matters (industry)
+                f"阿明: {prompts[3]}",
                 f"阿希: {story['follow']}",
-                "阿明: 同我哋日常生活又有冇關係？會唔會太遠？",
-                # Round 6: daily life
+                f"阿明: {prompts[4]}",
                 f"阿希: {story['daily']}",
-                "阿明: 如果望遠啲，對未來一两年又預示咗咩？",
-                # Round 7: future
+                f"阿明: {prompts[5]}",
                 f"阿希: {story['future']}",
-                "阿明: 好，幫我收一句 takeaway，我好易唔記得細節。",
-                # Round 8: takeaway + bridge
-                f"阿希: 記住呢句就得：{story['takeaway']}",
-                f"阿明: 收到，第{idx}則我記住係關於 {story['who']} 嘅{story['topic']}。下則繼續。",
+                f"阿明: {prompts[6]}",
+                f"阿希: {story['takeaway']}（來源：{story['source']}）",
+                f"阿明: {closer}",
             ]
         )
-    # If fewer than 3 crawled stories, add general observation segments (no fake company facts).
-    next_idx = len(items) + 1
-    while next_idx <= 3:
-        lines.extend(
-            [
-                f"阿希: 第{next_idx}則係今日觀察：點樣喺真假難分嘅 AI 熱潮入面保持清醒。",
-                "阿明: 吓，咁呢則唔係單一公司新聞？發生咗咩事？",
-                "阿希: 發生嘅係資訊過載——融資、產品、榜單一日幾單，聽眾好易只記住標題。",
-                "阿明: 仲有冇再具體少少，我點樣先唔會被帶節奏？",
-                "阿希: 每次聽到大數字，先問『呢筆錢改變邊個真實工作流程？』冇答案就暫且觀望。",
-                "阿明: 有冇簡單比喻幫我記住？",
-                "阿希: 好似去超市大減價，唔係見到黃牌就掃貨；要睇自己屋企係咪真係用得着。",
-                "阿明: 咁對 AI 發展嚟講點解重要？",
-                "阿希: 因為資本同注意力都有限，跟錯風向會浪費時間，亦會令真正有用嘅工具被忽略。",
-                "阿明: 同日常生活有冇關係？",
-                "阿希: 有——你揀邊個助手寫信、翻譯、整理會議，都關乎效率同私隱。",
-                "阿明: 望遠啲又點？",
-                "阿希: 未來一兩年，識得分『示範很炫』同『每日都用』嘅人，會走得穩啲。",
-                "阿明: 幫我收一句 takeaway。",
-                "阿希: 記住呢句就得：追問題、唔好淨係追標題。",
-                f"阿明: 收到，第{next_idx}則我記住係關於資訊判讀。下則繼續。",
-            ]
-        )
-        next_idx += 1
 
     lines.extend(
         [
-            "阿希: 今日幾則重點就講到呢度。我哋每則都有講發生咩事、比喻、同點解重要。",
-            "阿明: 多謝阿希。各位聽眾，如果覺得有啟發，記住唔好淨係追標題，要追事件同影響。",
-            "阿希: 係呀。我哋聽日同樣時間再見，拜拜。",
+            "阿希: 今日就講到呢度。每則都有交代來源，亦盡量用唔同角度去講。",
+            "阿明: 多謝阿希。各位聽眾，聽日再見。",
+            "阿希: 拜拜。",
             "阿明: 拜拜。",
         ]
     )
-    script = "\n".join(lines) + "\n"
-    # If still short, pad with extra observation segments until length target.
-    guard = 0
-    themes = [
-        (
-            "點解我哋堅持每則新聞都講比喻同 takeaway",
-            "發生嘅係聽眾回饋——太短嘅稿會變成標題朗讀，冇辦法建立理解。",
-            "所以我哋而家每則都用六到八輪對話，逼自己講完事件、比喻、影響、收句。",
-            "好似健身唔可以只睇體重計數字，要睇你跑得唔跑得動；新聞都要睇『用唔用得着』。",
-            "AI 變化快，冇結構嘅速遞只會令焦慮上升，幫唔到決策。",
-            "你聽完如果答到『我下周會試／唔會試邊個工具』，呢集先算有用。",
-            "長期嚟講，有結構嘅資訊消化能力，本身就係一種競爭力。",
-            "結構先至有記憶，記憶先至有行動。",
-            "節目方法",
-        ),
-        (
-            "點樣分辨 AI 示範同真正可落地",
-            "發生嘅係示範影片愈來愈靚，但公司內部流程未必跟得上。",
-            "一個實用測試：呢個功能可唔可以連續用五個工作天、仲要慳到時間？",
-            "好似試駕同養車唔同——試駕好爽，唔代表你日常塞車都舒服。",
-            "對 AI 發展重要，因為真正進步係穩定交付，而唔係單次 wow moment。",
-            "日常生活上，你可以先用佢處理重複雜務，再決定加唔加月費。",
-            "未來會有更多『看起來全能』嘅產品，識得分層嘅人先唔易失望。",
-            "先問可重複，再問好唔好睇。",
-            "落地判斷",
-        ),
-        (
-            "點樣看待 AI 融資熱同冷靜期",
-            "發生嘅係資金有時湧入、有時突然收水，標題落差好大。",
-            "聽融資新聞時，記住：估值係預期，收入同留存先係體溫。",
-            "好似天氣報溫同體感溫度——報八十度唔代表你著短袖就啱。",
-            "對行業重要，因為過熱之後通常係整合：強者更強，弱者被併。",
-            "日常生活上，員工同創業者都要預留備案，唔好把現金流賭死喺單一風口。",
-            "未來一兩年，能賺錢又控成本嘅團隊會更受重視。",
-            "熱唔代表穩，穩先值得跟。",
-            "資本週期",
-        ),
-    ]
-    while spoken_char_count(script) < MIN_SCRIPT_CHARS and guard < len(themes) + 2:
-        theme = themes[guard % len(themes)]
-        guard += 1
-        pad_idx = next_idx
-        next_idx += 1
-        (
-            topic_line,
-            what_line,
-            detail_line,
-            analogy_line,
-            why_line,
-            daily_line,
-            future_line,
-            takeaway_line,
-            label,
-        ) = theme
-        pad = [
-            f"阿希: 第{pad_idx}則補充觀察：{topic_line}。",
-            "阿明: 吓，呢則又發生咗咩事？",
-            f"阿希: {what_line}",
-            "阿明: 再講清楚啲？",
-            f"阿希: {detail_line}",
-            "阿明: 比喻可以點講？",
-            f"阿希: {analogy_line}",
-            "阿明: 點解對 AI 重要？",
-            f"阿希: {why_line}",
-            "阿明: 日常生活呢？",
-            f"阿希: {daily_line}",
-            "阿明: 未來呢？",
-            f"阿希: {future_line}",
-            "阿明: takeaway？",
-            f"阿希: 記住呢句就得：{takeaway_line}",
-            f"阿明: 收到，第{pad_idx}則係關於{label}。",
-        ]
-        body = script.strip().splitlines()
-        script = "\n".join(body[:-4] + pad + body[-4:]) + "\n"
-    if spoken_char_count(script) < MIN_SCRIPT_CHARS:
-        # Final safety: append a short host recap block counted toward length.
-        extra = [
-            "阿希: 再總結一次：今日每則都有講發生咩事、用比喻解釋、再講點解重要，最後收 takeaway。",
-            "阿明: 係，我而家嘅習慣係聽完會用一句自己嘅說話覆述，唔會只背英文標題。",
-            "阿希: 呢個方法會令你喺 AI 資訊爆炸之下仍然保持清晰，亦更接近十五到廿五分鐘真正有內容嘅速遞。",
-            "阿明: 好，呢句我當係全集成套 takeaway。",
-        ]
-        body = script.strip().splitlines()
-        script = "\n".join(body[:-4] + extra + body[-4:]) + "\n"
-    return script
+    return "\n".join(lines) + "\n"
 
 
 def _chat_completion(
@@ -839,11 +824,13 @@ def build_user_prompt(news_items: list[dict[str, str]], date_label: str) -> str:
     return (
         f"日期：{date_label}\n"
         "請根據以下新聞素材撰寫今日粵語 Podcast 對話稿。\n"
-        "硬性長度同結構（必須達標，唔達標會被退回重寫）：\n"
-        f"- 總字數 {MIN_SCRIPT_CHARS} 至 {MAX_SCRIPT_CHARS} 字（約 15–25 分鐘）\n"
+        "硬性結構（必須達標，唔達標會被退回重寫）：\n"
         f"- 選 3 至 5 則最重要新聞；每則 {MIN_ROUNDS_PER_STORY}–{TARGET_ROUNDS_PER_STORY} 輪對話\n"
         "- 每則必須齊：發生咩事、簡單比喻、點解重要、一句 takeaway\n"
-        "- 要用粵語講內容，唔好朗讀 URL，唔好淨讀英文標題，唔好照抄英文 summary\n\n"
+        "- 每則都要講清新聞來源（TechCrunch / The Verge / QbitAI 等），但唔好讀 URL\n"
+        "- 儘量唔好重複同一套問答句式、同一個比喻、同一句收結\n"
+        "- 要用粵語講內容，唔好淨讀英文標題，唔好照抄英文 summary\n"
+        "- 唔好為湊時長加填料／重複觀察段\n\n"
         f"{news_block}\n"
     )
 

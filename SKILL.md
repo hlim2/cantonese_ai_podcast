@@ -13,7 +13,7 @@ The skill follows these steps:
 
 1.  **News Collection**: Automatically crawls TechCrunch for AI-related news and parses RSS feeds from The Verge and QbitAI to identify relevant articles within a defined time window.
 2.  **News Filtering and Selection**: Filters and selects top AI news stories based on predefined criteria. If insufficient news is found, it can supplement with keyword-based web searches.
-3.  **Script Generation**: Generates a full Cantonese podcast script (approximately 3500-5500 characters) with two hosts, "阿希" (Ah Hei) and "阿明" (Ah Ming), each with distinct speaking styles and roles. The script includes a fixed opening, structured news segments, and a closing.
+3.  **Script Generation**: Generates a Cantonese podcast script with two hosts, "阿希" (Ah Hei) and "阿明" (Ah Ming), each with distinct speaking styles and roles. The script includes a fixed opening, structured news segments (with sources), and a closing.
 4.  **Speech Synthesis**: Synthesizes the generated script into an MP3 audio file using Text-to-Speech (TTS) with specified voices for each host.
 
 ## Usage
@@ -36,8 +36,8 @@ Based on the output from Phase 1, manually filter and select the most important 
 
 Once the news list is finalized, generate the podcast script. The script should adhere to the following structure and length requirements:
 
--   **Length**: 15 to 25 minutes (approx. 3500 to 5500 Cantonese characters).
--   **Dialogue Structure**: Each news item must include at least 6-8 rounds of dialogue between "阿希" and "阿明", ensuring sufficient depth.
+-   **Dialogue Structure**: Each news item must include at least 6-8 rounds of dialogue between "阿希" and "阿明", ensuring sufficient depth. Avoid repetitive phrasing across stories.
+-   **Source**: Each news item should clearly state its source (e.g. TechCrunch / The Verge / QbitAI), without reading URLs aloud.
 -   **Speaker Roles**:
     -   **阿希 (Ah Hei)**: Female, warm and enthusiastic, friendly news anchor tone. Leads the news, explains key points, and maintains a warm and approachable demeanor.
     -   **阿明 (Ah Ming)**: Male, curious and easy-going. Acts as an AI novice, asking questions, seeking clarifications, and voicing common concerns.
