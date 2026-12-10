@@ -38,7 +38,7 @@ SYSTEM_PROMPT = """你係「AI 日報」粵語 Podcast 編劇。
 - 對話要有來有往，像兩個人傾偈，唔好似輪流讀稿
 
 主持角色：
-- 阿希：女主持，溫暖親切、帶住輕鬆主持感（唔好太正襟危坐新聞腔），負責帶新聞同用淺白解釋重點
+- 阿希：女主持，溫暖親切、帶住輕鬆主持感（唔好太正襟危坐新聞腔），負責帶新聞同用粵語淺白解釋重點（發生咩事、點解重要）
 - 阿明：男主持，好奇隨和，扮演 AI 新手，負責發問、插咀、講出聽眾疑慮
 
 硬性要求：
@@ -52,7 +52,8 @@ SYSTEM_PROMPT = """你係「AI 日報」粵語 Podcast 編劇。
 6. 總字數大約 1800 至 3500 字（GitHub Actions / TTS 可負擔長度）
 7. 如果新聞不足，可以合併相關新聞，但唔好虛構具體公司數據
 8. 絕對唔可以朗讀、複述或逐字講出 URL / 網址 / https 連結；連結只係幕後參考
-9. 必須根據每則新聞嘅「標題 + 摘要」講內容，唔可以只報來源網址或者空泛講「標題交代咗」
+9. 必須根據每則新聞嘅「標題 + 摘要」用粵語講內容；唔可以淨係報英文標題，亦唔可以照讀英文摘要原文
+10. 阿希帶新聞時要先用一兩句粵語講清楚發生咗咩事，之後先解釋；唔好用「標題係：…」開頭
 """
 
 
@@ -362,6 +363,161 @@ def _apifree_fallback_configs(model: str, base_url: str) -> list[tuple[str, str]
     return ordered
 
 
+def _money_to_cantonese(raw: str) -> str:
+    """Convert $4.5M / $1.5B style amounts into spoken Cantonese."""
+    match = re.search(
+        r"\$?\s*([\d]+(?:\.\d+)?)\s*([MBK]|million|billion|thousand)?",
+        raw,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return raw.strip()
+    amount = match.group(1)
+    unit = (match.group(2) or "").lower()
+    if unit in ("b", "billion"):
+        return f"{amount} 億美元"
+    if unit in ("m", "million"):
+        return f"{amount} 百萬美元"
+    if unit in ("k", "thousand"):
+        return f"{amount} 千美元"
+    return f"{amount} 美元"
+
+
+def _guess_entities(title: str, summary: str) -> list[str]:
+    company_names = (
+        "OpenAI",
+        "Anthropic",
+        "Claude",
+        "ChatGPT",
+        "Google",
+        "Gemini",
+        "Meta",
+        "Microsoft",
+        "Nvidia",
+        "Apple",
+        "Amazon",
+        "Exa",
+        "Valkai",
+        "AgentPhone",
+        "Messenger",
+        "Roblox",
+        "Muse",
+    )
+    investor_names = ("Sequoia", "a16z", "Index", "YC", "Citadel", "Ramp")
+    blob = f"{title} {summary}"
+
+    companies: list[str] = []
+    investors: list[str] = []
+    for name in company_names:
+        if re.search(rf"\b{re.escape(name)}\b", blob, flags=re.IGNORECASE):
+            if name not in companies:
+                companies.append(name)
+    for name in investor_names:
+        if re.search(rf"\b{re.escape(name)}\b", blob, flags=re.IGNORECASE):
+            if name not in investors:
+                investors.append(name)
+
+    # Prefer a startup-looking ProperCase token near "startup X" in the title.
+    startup = re.search(
+        r"\bstartup\s+([A-Z][A-Za-z0-9]+)\b",
+        title or "",
+        flags=re.IGNORECASE,
+    )
+    if startup:
+        token = startup.group(1)
+        canonical = next((n for n in company_names if n.lower() == token.lower()), token)
+        if canonical not in companies:
+            companies.insert(0, canonical)
+
+    if not companies:
+        token = re.search(r"\b([A-Z][A-Za-z0-9]{2,})\b", title or "")
+        if token and token.group(1) not in {"AI", "US", "CEO"}:
+            companies.append(token.group(1))
+
+    # Company first; keep at most one investor for color.
+    ordered = companies[:2]
+    if investors and len(ordered) < 3:
+        ordered.append(investors[0])
+    return ordered[:3]
+
+
+def _cantonese_story(title: str, summary: str, source: str) -> dict[str, str]:
+    """Build spoken Cantonese beats from English title/summary for offline fallback."""
+    title = (title or "").strip()
+    summary = (summary or "").strip()
+    source = (source or "來源").strip()
+    blob = f"{title}. {summary}".strip()
+    entities = _guess_entities(title, summary)
+    who = "、".join(entities) if entities else "有間 AI 公司"
+
+    money_match = re.search(
+        r"\$\s*[\d]+(?:\.\d+)?\s*(?:[MBK]|million|billion)?",
+        blob,
+        flags=re.IGNORECASE,
+    )
+    money = _money_to_cantonese(money_match.group(0)) if money_match else ""
+
+    lowered = blob.lower()
+    if any(k in lowered for k in ("raises", "raised", "series a", "series b", "funding", "valuation")):
+        topic = "融資同估值"
+        if money:
+            what = f"{who} 新近完成一輪融資，金額大概係 {money} 呢個量級。"
+        else:
+            what = f"{who} 有新嘅融資／估值動態，市場對佢哋嘅 AI 業務好有興趣。"
+        why = "呢類新聞反映投資人而家仲肯落重注喺 AI 應用同基礎設施。"
+        takeaway = f"記住 {who} 呢單融資／估值消息，睇下資金仲追唔追 AI。"
+    elif any(k in lowered for k in ("launch", "launches", "released", "release", "rolls out", "introduces")):
+        topic = "產品發布"
+        what = f"{who} 推出咗新功能或者新產品，想令更多人用到佢哋嘅 AI 服務。"
+        why = "產品一落地，往往會直接影響我哋日常點樣用 AI。"
+        takeaway = f"留意 {who} 呢次新功能，之後用唔用得到先係關鍵。"
+    elif any(k in lowered for k in ("download", "app store", "iphone app", "most downloaded")):
+        topic = "用戶採用"
+        what = f"{who} 喺下載榜或者用戶量方面再有新表現，顯示大家仲好積極用 AI 應用。"
+        why = "採用率一升，成個 AI 生態嘅競爭格局都會變。"
+        takeaway = f"記住 {who} 喺用戶端仍然好強勢。"
+    elif any(k in lowered for k in ("warning", "warn", "risk", "crack", "losing steam", "slow")):
+        topic = "風險警示"
+        what = f"有新分析話 {who if entities else 'AI 行業'} 嘅增長或者投資邏輯開始出現雜音。"
+        why = "熱潮唔係永遠直線向上，聽眾亦要識得分開炒作同實質需求。"
+        takeaway = "今次 takeaway：樂觀之餘都要睇風險信號。"
+    else:
+        topic = "行業動態"
+        what = f"嚟自 {source} 嘅一則動態，主角係 {who}，重點係行業最新走勢同產品／策略變化。"
+        why = "跟住呢啲更新，會比較容易判斷邊啲 AI 趨勢係真係嚟緊。"
+        takeaway = f"記住呢則關於 {who} 嘅更新，之後有空再睇細節。"
+
+    # Enrich explanation with a few concrete Cantonese cues extracted from the English text.
+    extras: list[str] = []
+    if re.search(r"\bphone number", lowered):
+        extras.append("重點係畀 AI agent 自己攞電話號碼同通訊能力")
+    if re.search(r"\bdrug discovery\b", lowered):
+        extras.append("方向係用 AI 做藥物研發")
+    if re.search(r"\bsearch\b", lowered) and "exa" in lowered:
+        extras.append("Exa 想做畀 AI agent 用嘅搜尋引擎")
+    if re.search(r"jevons", lowered):
+        extras.append("有人質疑 AI 基建開支嘅「越用越多」邏輯係咪開始失速")
+    if re.search(r"\bmuse\b", lowered) or re.search(r"\bmessenger\b", lowered):
+        extras.append("Meta 想將 Muse 助手放進即時通訊，降低使用門檻")
+    if re.search(r"\bminis?\b", lowered) and "google" in lowered:
+        extras.append("Google 亦同步推 AI agent mini 助手")
+    if money and "融資" not in what:
+        extras.append(f"消息亦提到大約 {money} 呢個量級")
+
+    if extras:
+        what = what + " " + "；".join(extras) + "。"
+
+    intro = f"第{{idx}}則嚟自 {source}，呢則係關於{topic}。"
+    return {
+        "intro": intro,
+        "explain": what,
+        "follow": why,
+        "takeaway": takeaway,
+        "who": who,
+        "topic": topic,
+    }
+
+
 def build_offline_script(news_items: list[dict[str, str]], date_label: str) -> str:
     """Deterministic 阿希/阿明 script when every LLM endpoint is unreachable."""
     items = news_items[:5] or [
@@ -375,7 +531,7 @@ def build_offline_script(news_items: list[dict[str, str]], date_label: str) -> s
     lines: list[str] = [
         "阿希: 各位早晨，歡迎收聽今日嘅 AI 日報。我係阿希。",
         f"阿明: 早晨阿希，今日係 {date_label}，我準備好聽下最近有咩 AI 動態。",
-        "阿希: 好，我哋會用比較口語嘅方式，帶大家睇幾則重點。",
+        "阿希: 好，我哋會用粵語口語帶大家睇幾則重點，唔會照讀英文標題。",
         "阿明: 得，你開波啦。",
     ]
     for idx, item in enumerate(items, start=1):
@@ -384,21 +540,21 @@ def build_offline_script(news_items: list[dict[str, str]], date_label: str) -> s
             title = _title_from_url(title)
         source = (item.get("source") or "來源不詳").strip()
         summary = (item.get("summary") or "").strip()
-        if not summary:
-            summary = f"呢則新聞圍繞「{title}」呢個主題，業界同公眾都好關注。"
+        story = _cantonese_story(title, summary, source)
+        intro = story["intro"].format(idx=idx)
         lines.extend(
             [
-                f"阿希: 第{idx}則嚟自 {source}，標題係：{title}",
+                f"阿希: {intro}",
                 "阿明: 吓，咁實際發生咗咩事？用淺白啲講得唔得？",
-                f"阿希: 簡單講：{summary}",
-                "阿明: 即係同我哋日常用 AI 或者行業走勢有關？",
-                "阿希: 係呀。記住事件本身同點解重要，已經夠你有個底。",
-                f"阿明: 咁我嘅 takeaway 就係：記住「{title}」呢個發展，之後有空再睇原文細節。",
+                f"阿希: {story['explain']}",
+                "阿明: 咁對我哋聽眾嚟講，點解要在意呢則？",
+                f"阿希: {story['follow']}",
+                f"阿明: 明白，我嘅 takeaway 就係：{story['takeaway']}",
             ]
         )
     lines.extend(
         [
-            "阿希: 今日就講到呢度。記住，以上係根據標題同摘要整理嘅簡報版，我哋唔會讀網址出嚟。",
+            "阿希: 今日就講到呢度。記住，以上係根據標題同摘要用粵語整理嘅簡報版。",
             "阿明: 多謝阿希。各位聽眾，我哋聽日再見。",
             "阿希: 拜拜。",
         ]
@@ -486,9 +642,31 @@ def build_user_prompt(news_items: list[dict[str, str]], date_label: str) -> str:
     return (
         f"日期：{date_label}\n"
         "請根據以下新聞素材撰寫今日粵語 Podcast 對話稿。\n"
-        "記住：要講內容（發生咩事、點解重要），唔好朗讀 URL。\n\n"
+        "記住：\n"
+        "- 要用粵語講內容（發生咩事、點解重要），唔好朗讀 URL\n"
+        "- 阿希唔可以淨係讀英文標題；要用自己說話轉述摘要\n"
+        "- 唔好整段照抄英文 summary\n\n"
         f"{news_block}\n"
     )
+
+
+def normalize_openai_base_url(base_url: str) -> str:
+    """Fix common OpenRouter / trailing-slash mistakes."""
+    url = (base_url or "").strip().rstrip("/")
+    if not url:
+        return "https://api.apifree.ai/v1"
+    lowered = url.lower()
+    # People often set openrouter.ai/v1; the chat API lives under /api/v1.
+    if lowered in {
+        "https://openrouter.ai",
+        "https://openrouter.ai/v1",
+        "http://openrouter.ai",
+        "http://openrouter.ai/v1",
+    }:
+        return "https://openrouter.ai/api/v1"
+    if lowered.endswith("openrouter.ai/api"):
+        return "https://openrouter.ai/api/v1"
+    return url
 
 
 def call_openai(api_key: str, model: str, base_url: str, user_prompt: str) -> str:
@@ -744,7 +922,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--base-url",
-        default=os.getenv("OPENAI_BASE_URL", "https://api.apifree.ai/v1"),
+        default=normalize_openai_base_url(
+            os.getenv("OPENAI_BASE_URL", "https://api.apifree.ai/v1")
+        ),
     )
     parser.add_argument(
         "--require-llm",
@@ -754,9 +934,16 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    api_key = (
+        os.getenv("OPENAI_API_KEY", "").strip()
+        or os.getenv("OPENROUTER_API_KEY", "").strip()
+        or os.getenv("OPENROUTER_KEY", "").strip()
+    )
+    args.base_url = normalize_openai_base_url(args.base_url)
     if not api_key and args.require_llm:
-        raise SystemExit("OPENAI_API_KEY is required when --require-llm is set")
+        raise SystemExit(
+            "OPENAI_API_KEY (or OPENROUTER_API_KEY) is required when --require-llm is set"
+        )
 
     news_path = Path(args.news)
     if not news_path.exists():
@@ -765,7 +952,10 @@ def main() -> None:
     payload = json.loads(news_path.read_text(encoding="utf-8"))
     news_items = flatten_news(payload)
     date_label = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    log(f"Using {len(news_items)} news items for script generation")
+    log(
+        f"Using {len(news_items)} news items for script generation "
+        f"(base_url={args.base_url}, model={args.model})"
+    )
 
     script: str | None = None
     if api_key:
