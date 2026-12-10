@@ -38,9 +38,9 @@ So do **not** point Variables at `/v1` + SkyClaw. Either use `/v1` + `qwen/qwen3
 Hosts must discuss each story from **title + summary** in Cantonese. 阿希 must explain what happened, not only announce the English headline. Scripts never read raw `https://…` links aloud (prompt rules + offline Cantonese paraphrase + TTS sanitizer).
 
 Episode structure (enforced before TTS):
-- **Length**: ~15–25 minutes (**3500–5500** spoken characters)
-- **Stories**: 3–5 items; each with **6–8** 阿希/阿明 dialogue rounds
-- **Per story**: what happened → simple analogy → why it matters → memorable takeaway
+- **Stories**: up to 3–5 items; each with **6–8** 阿希/阿明 dialogue rounds
+- **Per story**: state the **source**, then what happened → analogy → why it matters → takeaway
+- **Avoid repetition**: vary phrasing / analogies / closers across stories (no length padding)
 
 Output: podcast_script.md with lines like 阿希: ... / 阿明: ....
 
@@ -49,7 +49,7 @@ Output: podcast_script.md with lines like 阿希: ... / 阿明: ....
 - speak a raw `https://…` URL
 - announce English headlines with `標題係：…`
 - dump long English titles/meta with little Cantonese explanation
-- fall short of length / depth / content-goal requirements above
+- skip source attribution, depth, or content goals
 
 If issues are found, it rebuilds a Cantonese offline script from `news.json` and only then continues to TTS.
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Validate podcast script quality before TTS; repair from news.json if needed.
 
-Checks that hosts do not speak raw URLs / English titles only, and that the
-script meets length + per-story depth requirements (15–25 min / 3500–5500
-chars, 6–8 dialogue rounds, content goals).
+Checks that hosts do not speak raw URLs / English titles only, that each story
+states its source, and that per-story depth / content goals are present.
+Length is not enforced.
 """
 
 from __future__ import annotations
@@ -16,9 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from generate_script import (  # noqa: E402
-    MAX_SCRIPT_CHARS,
     MIN_ROUNDS_PER_STORY,
-    MIN_SCRIPT_CHARS,
     build_offline_script,
     flatten_news,
     normalize_script,
@@ -33,15 +31,18 @@ VAGUE_RE = re.compile(
     r"(標題已經交代|标题已经交代|標題同來源|根据标题同来源|記住標題同來源)",
     re.IGNORECASE,
 )
-# Only count real story openings (not「收到，第1則我記住…」closers).
-STORY_START_RE = re.compile(
-    r"^第\s*([0-9一二三四五六七八九十]+)\s*則(?:嚟自|係|補充)"
-)
+# Story openings are 阿希 lines that begin with「第N則…」(source stated in-segment).
+STORY_START_RE = re.compile(r"^第\s*([0-9一二三四五六七八九十]+)\s*則")
 
 WHAT_RE = re.compile(r"(發生|推出|融資|發布|發佈|宣布|完成|消息|動態|估值)")
 ANALOGY_RE = re.compile(r"(好似|比喻|即係好似|可以咁理解|想像成)")
 WHY_RE = re.compile(r"(重要|點解|影響|關乎|意義|值得|預示)")
 TAKEAWAY_RE = re.compile(r"(takeaway|記住|收一句|今日記住|重點係)", re.IGNORECASE)
+
+SOURCE_RE = re.compile(
+    r"(TechCrunch|The\s*Verge|QbitAI|量子位|來源係|新聞來源|嚟自\s*(TechCrunch|The\s*Verge|QbitAI))",
+    re.IGNORECASE,
+)
 
 BLOCKING_CODES = frozenset(
     {
@@ -50,9 +51,9 @@ BLOCKING_CODES = frozenset(
         "english_dump",
         "title_only",
         "vague",
-        "too_short",
         "shallow_story",
         "missing_goals",
+        "missing_source",
         "too_few_stories",
         "ahi_no_summary",
     }
@@ -210,54 +211,29 @@ def find_script_issues(
             }
         )
 
-    spoken = spoken_char_count(script_text)
-    if spoken < MIN_SCRIPT_CHARS:
-        issues.append(
-            {
-                "code": "too_short",
-                "line": "0",
-                "speaker": "",
-                "preview": "",
-                "detail": (
-                    f"spoken length {spoken} < {MIN_SCRIPT_CHARS} "
-                    f"(need ~15–25 min / {MIN_SCRIPT_CHARS}–{MAX_SCRIPT_CHARS} chars)"
-                ),
-            }
-        )
-    elif spoken > MAX_SCRIPT_CHARS + 1500:
-        # Soft upper bound: only flag extreme overruns (LLM runaway).
-        issues.append(
-            {
-                "code": "too_long",
-                "line": "0",
-                "speaker": "",
-                "preview": "",
-                "detail": f"spoken length {spoken} is far above {MAX_SCRIPT_CHARS}",
-            }
-        )
-
     segments = _split_story_segments(rows)
-    if len(segments) < 3:
+    if len(segments) < 1:
         issues.append(
             {
                 "code": "too_few_stories",
                 "line": "0",
                 "speaker": "",
                 "preview": "",
-                "detail": f"found {len(segments)} story segment(s); need 3–5",
+                "detail": "found 0 story segment(s); need at least 1",
             }
         )
 
     for seg_idx, segment in enumerate(segments, start=1):
+        first_line = str(segment[0][0]) if segment else "0"
+        preview = segment[0][2][:120] if segment else ""
         rounds = _round_count(segment)
         if rounds < MIN_ROUNDS_PER_STORY:
-            first_line = str(segment[0][0]) if segment else "0"
             issues.append(
                 {
                     "code": "shallow_story",
                     "line": first_line,
                     "speaker": "",
-                    "preview": segment[0][2][:120] if segment else "",
+                    "preview": preview,
                     "detail": (
                         f"story {seg_idx} has only {rounds} dialogue round(s); "
                         f"need {MIN_ROUNDS_PER_STORY}–8"
@@ -267,16 +243,26 @@ def find_script_issues(
         goals = _segment_has_goals(segment)
         missing = [name for name, ok in goals.items() if not ok]
         if missing:
-            first_line = str(segment[0][0]) if segment else "0"
             issues.append(
                 {
                     "code": "missing_goals",
                     "line": first_line,
                     "speaker": "",
-                    "preview": segment[0][2][:120] if segment else "",
+                    "preview": preview,
                     "detail": (
                         f"story {seg_idx} missing content goals: {', '.join(missing)}"
                     ),
+                }
+            )
+        blob = "\n".join(content for _i, _sp, content in segment)
+        if not SOURCE_RE.search(blob):
+            issues.append(
+                {
+                    "code": "missing_source",
+                    "line": first_line,
+                    "speaker": "",
+                    "preview": preview,
+                    "detail": f"story {seg_idx} does not state a news source",
                 }
             )
 
@@ -390,8 +376,6 @@ def main() -> None:
         "ok": not issues or repaired,
         "repaired": repaired,
         "spoken_chars": spoken_char_count(text),
-        "min_chars": MIN_SCRIPT_CHARS,
-        "max_chars": MAX_SCRIPT_CHARS,
         "issue_count": len(issues),
         "issues": issues,
     }
