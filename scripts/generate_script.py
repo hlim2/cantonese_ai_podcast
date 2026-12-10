@@ -510,12 +510,18 @@ def _cantonese_story(title: str, summary: str, source: str) -> dict[str, str]:
         takeaway = f"記住 {who} 喺用戶端仍然好強勢。"
     elif any(k in lowered for k in ("warning", "warn", "risk", "crack", "losing steam", "slow")):
         topic = "風險警示"
-        what = f"有新分析話 {who if entities else 'AI 行業'} 嘅增長或者投資邏輯開始出現雜音。"
+        what = (
+            f"根據報道，有新分析質疑 {who if entities else 'AI 行業'} "
+            f"嘅增長或者投資邏輯開始出現雜音，呢則屬於風險警示消息。"
+        )
         why = "熱潮唔係永遠直線向上，聽眾亦要識得分開炒作同實質需求。"
         takeaway = "今次 takeaway：樂觀之餘都要睇風險信號。"
     else:
         topic = "行業動態"
-        what = f"嚟自 {source} 嘅一則動態，主角係 {who}，重點係行業最新走勢同產品／策略變化。"
+        what = (
+            f"嚟自 {source} 嘅一則動態消息，主角係 {who}，"
+            f"重點係行業最新走勢同產品／策略變化。"
+        )
         why = "跟住呢啲更新，會比較容易判斷邊啲 AI 趨勢係真係嚟緊。"
         takeaway = f"記住呢則關於 {who} 嘅更新，之後有空再睇細節。"
 
@@ -547,7 +553,7 @@ def _cantonese_story(title: str, summary: str, source: str) -> dict[str, str]:
                 f"{who} 攞到呢筆錢，等於市場賭佢可以做大。"
             ),
             (
-                f"可以想成火箭加燃料：估值抬升就係有人覺得推力夠，值得再灌一桶；"
+                f"可以用比喻理解：好似火箭加燃料，估值抬升就係有人覺得推力夠，值得再灌一桶；"
                 f"{who} 呢輪融資就係呢個意思。"
             ),
             (
@@ -571,19 +577,19 @@ def _cantonese_story(title: str, summary: str, source: str) -> dict[str, str]:
     elif topic == "用戶採用":
         adoption_analogies = [
             "好似餐廳排隊突然長咗一截：唔等於餸最好食，但證明呢個時段好多人想試。",
-            "可以想成地鐵繁忙時間——車卡未必最舒適，但客流本身就係信號。",
+            "可以想成比喻：地鐵繁忙時間——車卡未必最舒適，但客流本身就係信號。",
         ]
         analogy = adoption_analogies[salt % len(adoption_analogies)]
     elif topic == "風險警示":
         risk_analogies = [
             "好似夏天狂賣風扇，工廠加產線；天氣一轉涼，貨可能滯銷。AI 基建都要睇真需求。",
-            "可以想成潮汐：涨得快時人人衝浪，退潮先見到邊啲係泳者、邊啲着泳圈。",
+            "打個比方：潮汐涨得快時人人衝浪，退潮先見到邊啲係泳者、邊啲着泳圈。",
         ]
         analogy = risk_analogies[salt % len(risk_analogies)]
     else:
         general_analogies = [
             (
-                f"可以將 {who} 呢則消息想成交通燈轉色：唔一定即刻塞車，"
+                f"可以將 {who} 呢則消息想像成交通燈轉色：唔一定即刻塞車，"
                 "但係畀你一個要唔要改路線嘅信號。"
             ),
             (
@@ -1119,12 +1125,22 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    api_key = (
-        os.getenv("OPENAI_API_KEY", "").strip()
-        or os.getenv("OPENROUTER_API_KEY", "").strip()
+    args.base_url = normalize_openai_base_url(args.base_url)
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+    openrouter_key = (
+        os.getenv("OPENROUTER_API_KEY", "").strip()
         or os.getenv("OPENROUTER_KEY", "").strip()
     )
-    args.base_url = normalize_openai_base_url(args.base_url)
+    # When targeting OpenRouter, prefer the OpenRouter key (starts with sk-or-).
+    if "openrouter.ai" in args.base_url.lower():
+        api_key = openrouter_key or openai_key
+        if openai_key and not openrouter_key and not openai_key.startswith("sk-or-"):
+            log(
+                "OPENAI_BASE_URL is OpenRouter but OPENAI_API_KEY does not look like "
+                "an OpenRouter key (sk-or-…). Set OPENROUTER_API_KEY or use a sk-or- key."
+            )
+    else:
+        api_key = openai_key or openrouter_key
     if not api_key and args.require_llm:
         raise SystemExit(
             "OPENAI_API_KEY (or OPENROUTER_API_KEY) is required when --require-llm is set"

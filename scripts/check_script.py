@@ -34,9 +34,13 @@ VAGUE_RE = re.compile(
 # Story openings are 阿希 lines that begin with「第N則…」(source stated in-segment).
 STORY_START_RE = re.compile(r"^第\s*([0-9一二三四五六七八九十]+)\s*則")
 
-WHAT_RE = re.compile(r"(發生|推出|融資|發布|發佈|宣布|完成|消息|動態|估值)")
-ANALOGY_RE = re.compile(r"(好似|比喻|即係好似|可以咁理解|想像成)")
-WHY_RE = re.compile(r"(重要|點解|影響|關乎|意義|值得|預示)")
+WHAT_RE = re.compile(
+    r"(發生|推出|融資|發布|發佈|宣布|完成|消息|動態|估值|分析|報道|質疑|雜音|失速|新近|更新)"
+)
+ANALOGY_RE = re.compile(
+    r"(好似|比喻|即係好似|可以咁理解|可以想成|想像成|比方|打個)"
+)
+WHY_RE = re.compile(r"(重要|點解|影響|關乎|意義|值得|預示|加注|信號)")
 TAKEAWAY_RE = re.compile(r"(takeaway|記住|收一句|今日記住|重點係)", re.IGNORECASE)
 
 SOURCE_RE = re.compile(
