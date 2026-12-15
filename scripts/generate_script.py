@@ -29,36 +29,54 @@ _GATEWAY_ERROR_MARKERS = (
 )
 
 SYSTEM_PROMPT = """你係「AI 日報」粵語 Podcast 編劇。
-請用香港粵語口語（書面可以夾雜粵語詞），寫一段雙主持對話稿。
+請用香港粵語口語寫一段雙主持對話稿。對白要係講得出口嘅話，唔好書面語，唔好新聞稿腔。
 
 語氣要求（好重要）：
 - 語氣自然、親切、似真人 Podcast
-- 避免太書面、太新聞稿、太機械式
+- 每句都要係香港人口語。唔好書面語、唔好新聞播報腔、唔好機械式
+- 書面詞要改口語再寫入對白，例如：報導→話；研究員發現→有研究員搵到；類型→嗰類；對抗→阻住；我們→我哋；他們→佢哋；這個→呢個；什麼→咩；怎麼→點；為什麼→點解；的→嘅；了→咗；是→係；不→唔；沒有→冇；和→同；讓／給→畀；進行→做；以及→同；因此→所以；然而→但係；目前→而家；表示／指出→話；認為→覺得；顯示→話；處於→仲係；實際上→其實；課題→問題；潛在→可能；領域→方面；嗎→咩
+- 百分比同銀碼要用口語，對白唔好出現 % 或者 $。例如：300%→百分之三百；70%→七成；$1000→一千蚊
+- 百分比同倍數唔好撈埋，亦唔好寫「百分咗」。三成或者百分之三十先係百分之三十；三十倍先係三十倍。標題同摘要冇寫嘅倍數，唔好自己作
+- 大額銀碼唔好漏「百」。$935 million 要寫九億三千五百萬，唔好寫九億三千五萬。千同萬之間有百位就要寫出百
+- 呢啲書面詞會令 TTS 讀成普通話，要改口語：業務增長→生意多咗；適合大規模應用→啱用喺好大規模；傳統方案→舊方案；降低成本→平啲；運送→運
+- 同意開場用「係啊」，否定用「唔係啊」。唔好用「係咁」「係咁嘅」「唔係咁」做口頭禪
+- 給要寫畀，適合要寫啱。唔好寫「下集見」或者「下集再聽」，收尾用「聽日見」。唔好把「笑！」當對白，笑聲寫「哈哈」
+- 唔好寫「某媒體報導，研究員發現某類型可以對抗……」呢類一句新聞稿
 - 多用短句、口語反應（例如：係呀、吓、真係、即係、咁呀）
 - 對話要有來有往，像兩個人傾偈，唔好似輪流讀稿
+- 句子要完整：主詞、受詞、一個講完嘅想法。唔好縮到聽唔出喺講咩
 
 主持角色：
 - 阿希：女主持，溫暖親切、帶住輕鬆主持感（唔好太正襟危坐新聞腔），負責帶新聞同用粵語淺白解釋重點（發生咩事、點解重要）
 - 阿明：男主持，好奇隨和，扮演 AI 新手，負責發問、插咀、講出聽眾疑慮
 
-硬性要求：
-1. 只輸出對話稿本身，不要前言、不要 Markdown 標題、不要 JSON
-2. 每一句必須用下面格式其中一種開頭：
+輸出格式（TTS 只會讀「阿希:」／「阿明:」行，其餘唔會讀出嚟）：
+1. 稿開頭用一段 header，前後用 --- 包住，必須有非空嘅 angle（今日貫穿幾則新聞嘅一句角度）、audience、sources。例子：
+---
+angle: 本地工具開始認真講權限，唔止邊個模型更強
+audience: 對 AI 動態有興趣嘅一般聽眾
+sources: TechCrunch, The Verge, QbitAI
+---
+2. 用 Markdown 二級標題分段，唔好把分段名寫進對白：
+   ## 開場
+   ## 然後每則新聞一個標題（3 至 5 則）
+   ## 收尾
+3. 對白每一行必須用下面其中一種開頭：
    阿希: ...
    阿明: ...
-3. 先寫開場，再講 3 至 5 則最重要 AI 新聞，最後結尾
-4. 每則新聞必須有 6 至 8 輪對話（阿希/阿明一來一回算一輪），要有足夠深度，唔好草草帶過
-5. 每則新聞必須齊全四個內容目標：
-   (a) 清楚講發生咗咩事
-   (b) 用簡單比喻解釋陌生概念
-   (c) 講點解對 AI 發展／日常生活／未來重要
-   (d) 用一句易記嘅 takeaway 收結
-6. 每則新聞都要清楚講出來源（例如 TechCrunch / The Verge / QbitAI），但唔好讀 URL
-7. 儘量唔好重複：唔好每則都用同一套開場句、同一句問法、同一個比喻模板、同一句收結；內容同語氣要有變化
-8. 如果新聞不足，可以合併相關新聞，但唔好虛構具體公司數據；亦唔好為湊長度加重複觀察段
-9. 絕對唔可以朗讀、複述或逐字講出 URL / 網址 / https 連結；連結只係幕後參考
-10. 必須根據每則新聞嘅「標題 + 摘要」用粵語講內容；唔可以淨係報英文標題，亦唔可以照讀英文摘要原文
-11. 阿希帶新聞時要先用一兩句粵語講清楚發生咗咩事，之後先解釋；唔好用「標題係：…」開頭
+4. 唔好輸出前言、JSON、分鏡符號、或者「第N則」報幕
+
+內容：
+- 選 3 至 5 則最重要 AI 新聞。每則 6 至 8 輪對話（阿希/阿明一來一回算一輪）
+- 每則用自己嘅講法講兩件事：發生咗咩事，以及點解聽眾要在意。比喻同意記收結可有可無，唔好每則套同一組欄位或者同一句收結
+- 每則都要講清新聞來源（例如 TechCrunch / The Verge / QbitAI），但唔好讀 URL
+- 開場頭幾句就入第一則聽眾會碰到嘅事。唔好用「歡迎收聽」「歡迎來到」「大家好我是」「我係阿希」「今日焦點有」「承接上一集」「今天要來講」
+- 唔好用「老實說」「你知道嗎」「坦白講」「大家試想一下」，亦唔好用「炸裂」「神器」「顛覆」「必看」「震驚」
+- 講影片用「片」或「影片」，唔好用「視頻」
+- 如果新聞不足，可以合併相關新聞，但唔好虛構具體公司數據；亦唔好為湊長度加重複觀察段
+- 絕對唔可以朗讀、複述或逐字講出 URL / 網址 / https 連結；連結只係幕後參考
+- 必須根據每則新聞嘅「標題 + 摘要」用粵語講內容；唔可以淨係報英文標題，亦唔可以照讀英文摘要原文
+- 阿希帶新聞時要先用一兩句粵語講清楚發生咗咩事，之後先解釋；唔好用「標題係：…」開頭
 """
 
 
@@ -654,8 +672,21 @@ def spoken_char_count(script_text: str) -> int:
     return total
 
 
+def allow_offline_script() -> bool:
+    """Later switch: SCRIPT_ON_FAIL=offline writes the template and may still be sent.
+
+    Default is stop. The daily workflow does not set this. The current template
+    still opens with a welcome line, so it would fail the spoken-language lint
+    until that template is rewritten.
+    """
+    return os.getenv("SCRIPT_ON_FAIL", "stop").strip().lower() == "offline"
+
+
 def build_offline_script(news_items: list[dict[str, str]], date_label: str) -> str:
-    """Deterministic 阿希/阿明 script when LLM is unreachable (no length padding)."""
+    """Deterministic 阿希/阿明 script when SCRIPT_ON_FAIL=offline (no length padding).
+
+    Not used by the daily workflow. The welcome opener fails the current lint.
+    """
     items = news_items[:5] or [
         {
             "source": "AI 日報",
@@ -812,9 +843,18 @@ def _chat_completion(
     return response, data
 
 
-def build_user_prompt(news_items: list[dict[str, str]], date_label: str) -> str:
+def build_user_prompt(
+    news_items: list[dict[str, str]],
+    date_label: str,
+    *,
+    previous_script: str | None = None,
+    lint_issues: list[dict[str, Any]] | None = None,
+) -> str:
     if not news_items:
-        news_block = "（今日未能抓到足夠新聞，請做一集簡短 AI 日報開場+市場觀察+結尾，仍用阿希/阿明格式。）"
+        news_block = (
+            "（今日未能抓到足夠新聞。仍然要寫 header、## 開場、至少討論得成一則嘅"
+            "市場觀察、## 收尾，用阿希/阿明格式，唔好歡迎收聽。）"
+        )
     else:
         lines = []
         for idx, item in enumerate(news_items[:12], start=1):
@@ -827,15 +867,52 @@ def build_user_prompt(news_items: list[dict[str, str]], date_label: str) -> str:
             )
         news_block = "\n".join(lines)
 
+    revise_block = ""
+    if previous_script and lint_issues is not None:
+        notes: list[str] = []
+        for issue in lint_issues:
+            if issue.get("level") == "yellow":
+                continue
+            notes.append(
+                f"- [{issue.get('code')}] line {issue.get('line')}: "
+                f"{issue.get('detail') or issue.get('why') or ''} "
+                f"改法：{issue.get('suggest') or '重寫呢句，直接講內容。'}"
+            )
+        if not notes:
+            notes.append("- （沒有列出紅燈；請仍輸出完整新稿，唔好只回覆已修好。）")
+        revise_block = (
+            "上一版未過檢查。請重寫成完整稿（header、## 分段、阿希/阿明 對白），"
+            "唔好只回覆差異。保留已經講得清楚、有來源嘅事實；"
+            "唔好再加歡迎收聽、標題係、URL、誇張詞、書面語或新聞稿腔，或者每則同一個收結。"
+            "百分比同銀碼用口語，唔好寫 % 或 $，亦唔好寫業務增長、適合大規模應用、傳統方案、降低成本、運送。"
+            "同意用「係啊」，否定用「唔係啊」，唔好寫「係咁」「係咁嘅」「唔係咁」。"
+            "百分比同倍數唔好撈埋，唔好寫「百分咗」，標題同摘要冇嘅倍數唔好自己作。"
+            "大額銀碼唔好漏百：$935 million 寫九億三千五百萬，唔好寫九億三千五萬。"
+            "給寫畀，適合寫啱，收尾用聽日見，唔好寫下集見或者下集再聽，亦唔好把「笑！」當對白。\n"
+            "要改嘅違規：\n"
+            + "\n".join(notes[:24])
+            + "\n\n上一版講稿：\n"
+            + previous_script.strip()
+            + "\n\n"
+        )
+
     return (
         f"日期：{date_label}\n"
+        f"{revise_block}"
         "請根據以下新聞素材撰寫今日粵語 Podcast 對話稿。\n"
         "硬性結構（必須達標，唔達標會被退回重寫）：\n"
+        "- 開頭 header 要有非空 angle、audience、sources\n"
+        "- 用 ## 開場、每則一個 ## 標題、## 收尾。對白先入第一則聽眾會碰到嘅事\n"
         f"- 選 3 至 5 則最重要新聞；每則 {MIN_ROUNDS_PER_STORY}–{TARGET_ROUNDS_PER_STORY} 輪對話\n"
-        "- 每則必須齊：發生咩事、簡單比喻、點解重要、一句 takeaway\n"
+        "- 每則講清發生咩事、點解聽眾要在意、新聞來源；比喻同收結唔好套同一模板\n"
         "- 每則都要講清新聞來源（TechCrunch / The Verge / QbitAI 等），但唔好讀 URL\n"
-        "- 儘量唔好重複同一套問答句式、同一個比喻、同一句收結\n"
-        "- 要用粵語講內容，唔好淨讀英文標題，唔好照抄英文 summary\n"
+        "- 要用香港粵語口語講內容，唔好書面語、唔好新聞稿腔，唔好淨讀英文標題，唔好照抄英文 summary\n"
+        "- 百分比同銀碼用口語（百分之三百、七成、一千蚊），對白唔好寫 % 或 $\n"
+        "- 唔好寫業務增長、適合大規模應用、傳統方案、降低成本、運送；改做生意多咗、啱用喺好大規模、舊方案、平啲、運\n"
+        "- 同意用「係啊」，否定用「唔係啊」；唔好寫「係咁」「係咁嘅」「唔係咁」\n"
+        "- 百分比同倍數分開寫：三成或者百分之三十，同三十倍。唔好寫「百分咗」或者「百分…倍」。標題同摘要冇嘅倍數唔好自己作\n"
+        "- 大額銀碼唔好漏百：$935 million 寫九億三千五百萬，唔好寫九億三千五萬\n"
+        "- 給寫畀，適合寫啱。收尾用「聽日見」，唔好寫「下集見」或者「下集再聽」，亦唔好把「笑！」當對白\n"
         "- 唔好為湊時長加填料／重複觀察段\n\n"
         f"{news_block}\n"
     )
@@ -1121,7 +1198,17 @@ def main() -> None:
         "--require-llm",
         action="store_true",
         default=os.getenv("REQUIRE_LLM", "").strip().lower() in ("1", "true", "yes"),
-        help="Fail if the LLM is unreachable instead of writing an offline script",
+        help="Fail if the LLM is unreachable (also the default unless SCRIPT_ON_FAIL=offline)",
+    )
+    parser.add_argument(
+        "--revise",
+        action="store_true",
+        help="Rewrite --output using the lint report at --lint",
+    )
+    parser.add_argument(
+        "--lint",
+        default="script-lint.json",
+        help="Lint JSON from check_script.py (used with --revise)",
     )
     args = parser.parse_args()
 
@@ -1158,6 +1245,28 @@ def main() -> None:
         f"(base_url={args.base_url}, model={args.model})"
     )
 
+    output_path = Path(args.output)
+    previous_script: str | None = None
+    lint_issues: list[dict[str, Any]] | None = None
+    if args.revise:
+        if not output_path.exists():
+            raise SystemExit(f"Cannot revise; script not found: {output_path}")
+        lint_path = Path(args.lint)
+        if not lint_path.exists():
+            raise SystemExit(f"Cannot revise; lint report not found: {lint_path}")
+        previous_script = output_path.read_text(encoding="utf-8")
+        lint_payload = json.loads(lint_path.read_text(encoding="utf-8"))
+        raw_issues = lint_payload.get("issues") if isinstance(lint_payload, dict) else None
+        lint_issues = [item for item in raw_issues or [] if isinstance(item, dict)]
+        log(f"Revising {output_path} from {len(lint_issues)} lint issue(s)")
+
+    user_prompt = build_user_prompt(
+        news_items,
+        date_label,
+        previous_script=previous_script,
+        lint_issues=lint_issues,
+    )
+
     script: str | None = None
     if api_key:
         try:
@@ -1165,7 +1274,7 @@ def main() -> None:
                 api_key=api_key,
                 model=args.model,
                 base_url=args.base_url,
-                user_prompt=build_user_prompt(news_items, date_label),
+                user_prompt=user_prompt,
             )
         except RuntimeError as exc:
             # #region agent log
@@ -1175,20 +1284,30 @@ def main() -> None:
                 "LLM exhausted; considering offline fallback",
                 {
                     "require_llm": bool(args.require_llm),
+                    "allow_offline": allow_offline_script(),
+                    "revise": bool(args.revise),
                     "error_prefix": str(exc)[:240],
                 },
             )
             # #endregion
-            if args.require_llm:
-                raise
-            log(f"LLM unavailable ({exc}); using offline script fallback")
-    elif args.require_llm:
-        raise SystemExit("OPENAI_API_KEY is required")
-    else:
-        log("OPENAI_API_KEY missing; using offline script fallback")
+            log(f"LLM unavailable ({exc})")
+    elif not api_key:
+        log("OPENAI_API_KEY missing")
+
+    use_offline = (
+        script is None
+        and allow_offline_script()
+        and not args.revise
+        and not args.require_llm
+    )
+    if script is None and not use_offline:
+        raise SystemExit(
+            "LLM unavailable and SCRIPT_ON_FAIL is stop; not writing an offline script"
+        )
 
     if script is None:
         script = build_offline_script(news_items, date_label)
+        log("SCRIPT_ON_FAIL=offline; wrote deterministic offline dialogue")
         # #region agent log
         _agent_dbg(
             "F",
@@ -1199,27 +1318,8 @@ def main() -> None:
         # #endregion
 
     script = normalize_script(script)
-
-    output_path = Path(args.output)
     output_path.write_text(script, encoding="utf-8")
     log(f"Wrote {output_path} ({len(script)} chars)")
-
-    # Pre-TTS gate: reject URL / English-title-only host lines; rewrite if needed.
-    try:
-        from check_script import ensure_script_ok
-    except ImportError:  # pragma: no cover - flat script layout
-        from scripts.check_script import ensure_script_ok  # type: ignore
-
-    _final, issues, repaired = ensure_script_ok(
-        output_path, news_path, repair=True
-    )
-    if issues and repaired:
-        log(f"Post-check repaired script ({len(issues)} issue(s) cleared)")
-    elif issues:
-        raise SystemExit(
-            "Script quality check failed: "
-            + "; ".join(f"{i['code']}@{i['line']}" for i in issues[:8])
-        )
 
 
 if __name__ == "__main__":

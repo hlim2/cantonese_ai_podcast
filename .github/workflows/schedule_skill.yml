@@ -31,7 +31,7 @@ jobs:
       - name: Crawl news
         run: python scripts/crawl_news.py --output news.json
 
-      - name: Generate Cantonese script
+      - name: Generate and lint Cantonese script
         env:
           # APIFree / SkyClaw defaults. Override with repo Variables if needed.
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -42,16 +42,33 @@ jobs:
           OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL || 'https://api.apifree.ai/v1' }}
           # Optional comma-separated extras, e.g. deepseek-chat,gpt-4o-mini
           OPENAI_FALLBACK_MODELS: ${{ vars.OPENAI_FALLBACK_MODELS || '' }}
-          # Set repo var REQUIRE_LLM=true to fail the job instead of offline script.
+          # Default stop: do not write the offline template. Later switch is
+          # SCRIPT_ON_FAIL=offline (not set here). REQUIRE_LLM=true also forces stop.
           REQUIRE_LLM: ${{ vars.REQUIRE_LLM || '' }}
         run: |
+          set -euo pipefail
           echo "Using model=$OPENAI_MODEL base_url=$OPENAI_BASE_URL"
           python scripts/generate_script.py --news news.json --output podcast_script.md
-
-      - name: Check script before TTS
-        run: |
-          # Reject hosts speaking URLs / English titles only; rewrite from news.json if needed.
-          python scripts/check_script.py --script podcast_script.md --news news.json
+          for round in 1 2 3; do
+            if python scripts/check_script.py \
+              --script podcast_script.md \
+              --news news.json \
+              --lint-out script-lint.json; then
+              echo "Script lint passed (check $round)"
+              exit 0
+            fi
+            echo "Script lint blocking (check $round); rewriting $round/3"
+            python scripts/generate_script.py \
+              --news news.json \
+              --output podcast_script.md \
+              --revise \
+              --lint script-lint.json
+          done
+          echo "Script still blocking after 3 rewrites; running the last check"
+          python scripts/check_script.py \
+            --script podcast_script.md \
+            --news news.json \
+            --lint-out script-lint.json
 
       - name: Upload debug log
         if: always()
@@ -62,6 +79,7 @@ jobs:
             debug-840db8.log
             podcast_script.md
             news.json
+            script-lint.json
           if-no-files-found: ignore
 
       - name: Synthesize podcast MP3
@@ -71,6 +89,7 @@ jobs:
           OPENROUTER_TTS_MODEL: ${{ vars.OPENROUTER_TTS_MODEL || 'elevenlabs/eleven-v4-turbo' }}
           OPENROUTER_BASE_URL: ${{ vars.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1' }}
           OPENROUTER_TTS_FORMAT: ${{ vars.OPENROUTER_TTS_FORMAT || 'mp3' }}
+          OPENROUTER_TTS_LANGUAGE: ${{ vars.OPENROUTER_TTS_LANGUAGE || 'yue' }}
           # OpenRouter voice names (sarah/george/…), not ElevenLabs dashboard IDs.
           OPENROUTER_VOICE_AH_HEI: ${{ vars.OPENROUTER_VOICE_AH_HEI || 'sarah' }}
           OPENROUTER_VOICE_AH_MING: ${{ vars.OPENROUTER_VOICE_AH_MING || 'george' }}

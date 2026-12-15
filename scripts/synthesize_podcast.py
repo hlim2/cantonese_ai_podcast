@@ -27,6 +27,11 @@ OPENROUTER_TTS_MODEL = os.getenv(
     "OPENROUTER_TTS_MODEL", "elevenlabs/eleven-v4-turbo"
 )
 OPENROUTER_TTS_FORMAT = os.getenv("OPENROUTER_TTS_FORMAT", "mp3").strip() or "mp3"
+# ISO 639-3. Eleven v4 reads unmarked Chinese as Mandarin (二 → èr, 呀 → ya).
+# Both hosts send this on every request so the reading stays Cantonese.
+OPENROUTER_TTS_LANGUAGE = (
+    os.getenv("OPENROUTER_TTS_LANGUAGE", "yue").strip() or "yue"
+)
 
 # Published voices for elevenlabs/eleven-v4-turbo on OpenRouter.
 # Opaque ElevenLabs dashboard IDs (e.g. pyCpQJNpFBywhVAwOzn6) are NOT accepted.
@@ -132,6 +137,39 @@ def sanitize_tts_text(text: str) -> str:
     return cleaned
 
 
+def load_pronunciation_table() -> list[tuple[str, str]]:
+    """Reusable spoken-form swaps. Longer sources are applied first."""
+    path = Path(__file__).with_name("pronunciation.json")
+    if not path.exists():
+        return []
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    rows = payload.get("replacements") if isinstance(payload, dict) else payload
+    pairs: list[tuple[str, str]] = []
+    if not isinstance(rows, list):
+        return []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        source = str(row.get("from") or "")
+        target = str(row.get("to") or "")
+        if source and target and source != target:
+            pairs.append((source, target))
+    pairs.sort(key=lambda item: len(item[0]), reverse=True)
+    return pairs
+
+
+def apply_pronunciation(text: str, table: list[tuple[str, str]]) -> tuple[str, int]:
+    """Replace TTS-only forms. Does not write the script file."""
+    count = 0
+    for source, target in table:
+        found = text.count(source)
+        if not found:
+            continue
+        text = text.replace(source, target)
+        count += found
+    return text, count
+
+
 def require_config() -> str:
     api_key = (
         os.getenv("OPENROUTER_API_KEY") or os.getenv("OPENROUTER_KEY") or ""
@@ -223,7 +261,12 @@ def synthesize_chunk(
         "input": text,
         "voice": voice,
         "response_format": OPENROUTER_TTS_FORMAT,
-        "provider": {"only": ["elevenlabs"]},
+        "provider": {
+            "only": ["elevenlabs"],
+            "options": {
+                "elevenlabs": {"language_code": OPENROUTER_TTS_LANGUAGE},
+            },
+        },
     }
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -321,33 +364,38 @@ def concat_with_ffmpeg(parts: list[Path], output_mp3: Path) -> None:
 def build_podcast(script_path: Path, output_mp3: Path, news_path: Path | None = None) -> None:
     api_key = require_config()
 
-    # Hard gate before spending TTS credits: no URLs / title-only host lines.
+    # Hard gate before spending TTS credits. Do not rewrite the script here.
     try:
-        from check_script import ensure_script_ok
+        from check_script import blocking_issues, ensure_script_ok
     except ImportError:  # pragma: no cover
-        from scripts.check_script import ensure_script_ok  # type: ignore
+        from scripts.check_script import blocking_issues, ensure_script_ok  # type: ignore
 
     news = news_path if news_path and news_path.exists() else Path("news.json")
     script_text, issues, repaired = ensure_script_ok(
         script_path,
         news if news.exists() else None,
-        repair=True,
+        repair=False,
     )
-    if issues:
-        log(
-            f"Pre-TTS script check: {len(issues)} issue(s); "
-            f"repaired={repaired}"
-        )
+    blocked = blocking_issues(issues)
+    if blocked:
         _agent_dbg(
             "TTS-Q",
             "synthesize_podcast.py:build:quality_gate",
-            "script quality gate result",
+            "script quality gate blocked TTS",
             {
                 "issue_count": len(issues),
+                "blocking_count": len(blocked),
                 "repaired": repaired,
-                "codes": [i.get("code") for i in issues[:12]],
+                "codes": [i.get("code") for i in blocked[:12]],
             },
         )
+        raise RuntimeError(
+            "Script still has blocking issues; not synthesizing. "
+            + "; ".join(f"{i['code']}@{i['line']}" for i in blocked[:8])
+        )
+    yellow = [i for i in issues if i.get("level") == "yellow"]
+    if yellow:
+        log(f"Pre-TTS script check: {len(yellow)} yellow note(s); continuing")
 
     dialogue = parse_dialogue(script_text)
     if not dialogue:
@@ -355,13 +403,27 @@ def build_podcast(script_path: Path, output_mp3: Path, news_path: Path | None = 
             "No dialogue lines found. Expected lines like '阿希: ...' / '阿明: ...'"
         )
 
+    table = load_pronunciation_table()
+    pronounced: list[tuple[str, str]] = []
+    replacement_count = 0
+    for speaker, content in dialogue:
+        updated, count = apply_pronunciation(content, table)
+        replacement_count += count
+        pronounced.append((speaker, updated))
+    dialogue = pronounced
+    log(
+        f"Pronunciation: {replacement_count} replacement(s) on TTS text only; "
+        "script file unchanged"
+    )
+
     chunks = chunk_dialogue(dialogue)
     if not chunks:
         raise RuntimeError("No synthesizable text after sanitization")
 
     log(
         f"Synthesizing {len(dialogue)} dialogue lines in {len(chunks)} "
-        f"OpenRouter chunk(s) model={OPENROUTER_TTS_MODEL}"
+        f"OpenRouter chunk(s) model={OPENROUTER_TTS_MODEL} "
+        f"language={OPENROUTER_TTS_LANGUAGE}"
     )
     _agent_dbg(
         "TTS-A",
@@ -371,6 +433,7 @@ def build_podcast(script_path: Path, output_mp3: Path, news_path: Path | None = 
             "line_count": len(dialogue),
             "chunk_count": len(chunks),
             "model": OPENROUTER_TTS_MODEL,
+            "language": OPENROUTER_TTS_LANGUAGE,
             "voices": SPEAKER_VOICES,
             "base_url": OPENROUTER_BASE_URL,
         },
@@ -428,7 +491,7 @@ def main() -> None:
     parser.add_argument(
         "--news",
         default="news.json",
-        help="News JSON used to repair title-only / URL scripts before TTS",
+        help="News JSON used by the pre-TTS quality gate",
     )
     parser.add_argument(
         "--output",

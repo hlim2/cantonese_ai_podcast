@@ -1,0 +1,22 @@
+{
+  "replacements": [
+    {"from": "差點要重頭來過", "to": "差啲要由頭嚟過"},
+    {"from": "第二則", "to": "第義則"},
+    {"from": "啱呀", "to": "啱啊"},
+    {"from": "十四 GB", "to": "十四 gigabyte"},
+    {"from": "下載夾", "to": "下載資料夾"},
+    {"from": "密碼夾", "to": "密碼資料夾"},
+    {"from": "試玩夾", "to": "試玩資料夾"},
+    {"from": "文件夾", "to": "文件甲"},
+    {"from": "呢個夾", "to": "呢個資料夾"},
+    {"from": "嘅夾", "to": "嘅資料夾"},
+    {"from": "個夾睇", "to": "個資料夾睇"},
+    {"from": "LM Studio", "to": "L M Studio"},
+    {"from": "Ollama", "to": "Oh llama"},
+    {"from": "雲端", "to": "云端"},
+    {"from": "路由", "to": "routing"},
+    {"from": "VRAM", "to": "V RAM"},
+    {"from": "GB", "to": "gigabyte"},
+    {"from": "郁", "to": "喐"}
+  ]
+}
